@@ -1,0 +1,74 @@
+name: 币安推特监控
+
+on:
+  schedule:
+    # 每隔 20 分钟运行一次 (GitHub免费版大概是这个频率)
+    - cron: '*/20 * * * *'
+  workflow_dispatch: # 允许你手动点击运行测试
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 准备环境
+        uses: actions/checkout@v2
+
+      - name: 安装 Python
+        uses: actions/setup-python@v2
+        with:
+          python-version: '3.9'
+
+      - name: 安装依赖库
+        run: pip install requests feedparser
+
+      - name: 运行监控脚本
+        env:
+          # 【重要】请在下面双引号里填入你的 PushPlus Token
+          PUSH_TOKEN: "d5f7de478314479bba5bce5b4fb1388b"
+          # 币安推特 RSS 地址
+          RSS_URL: "https://rsshub.app/twitter/user/binance"
+        run: |
+          python -c "
+          import feedparser
+          import requests
+          import os
+          import time
+          from datetime import datetime
+
+          token = os.environ['PUSH_TOKEN']
+          rss_url = os.environ['RSS_URL']
+          
+          print('正在连接海外节点检查推特...')
+          try:
+              # 获取 RSS 数据
+              feed = feedparser.parse(rss_url)
+              
+              if feed.entries:
+                  newest = feed.entries[0]
+                  # 获取推文发布时间 (转换为时间戳)
+                  published_time = time.mktime(newest.published_parsed)
+                  current_time = time.time()
+                  
+                  # 计算时间差（单位：秒）
+                  time_diff = current_time - published_time
+                  
+                  print(f'最新推文发布于: {time_diff/60:.1f} 分钟前')
+                  
+                  # 逻辑判断：只有当推文是 40 分钟内发布的才发送通知
+                  # (防止脚本每次运行都重复发送旧消息)
+                  if time_diff < 2400: 
+                      title = '🚨 币安推特有新动静！'
+                      # 组装内容，支持点击链接
+                      content = f'{newest.description}<br><br>👉 <a href=\"{newest.link}\">点击查看原文</a>'
+                      
+                      url = 'http://www.pushplus.plus/send'
+                      data = {'token': token, 'title': title, 'content': content, 'template': 'html'}
+                      requests.post(url, json=data)
+                      print('✅ 通知已发送到微信')
+                  else:
+                      print('💤 最新推文是旧消息，不打扰你')
+              else:
+                  print('⚠️ 暂时没抓取到内容')
+          except Exception as e:
+              print(f'❌ 运行出错: {e}')
+          "
